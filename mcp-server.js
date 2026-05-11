@@ -307,6 +307,9 @@ const server = new McpServer({
 
 // Helper function to make authenticated requests to Magento 2 API
 async function callMagentoApi(endpoint, method = 'GET', data = null) {
+  if (method.toUpperCase() !== 'GET') {
+    throw new Error('Write operations disabled: this MCP is read-only');
+  }
   try {
     const url = `${MAGENTO_BASE_URL}${endpoint}`;
     const headers = {
@@ -318,11 +321,7 @@ async function callMagentoApi(endpoint, method = 'GET', data = null) {
       method,
       url,
       headers,
-      data: data ? JSON.stringify(data) : undefined,
-      // Bypass SSL certificate verification for development
-      httpsAgent: new (require('https').Agent)({
-        rejectUnauthorized: false
-      })
+      data: data ? JSON.stringify(data) : undefined
     };
     
     const response = await axios(config);
@@ -765,80 +764,6 @@ server.tool(
           {
             type: "text",
             text: `Error performing advanced search: ${error.message}`
-          }
-        ],
-        isError: true
-      };
-    }
-  }
-);
-
-// Tool: Update product attribute
-server.tool(
-  "update_product_attribute",
-  "Update a specific attribute of a product by SKU",
-  {
-    sku: z.string().describe("The SKU (Stock Keeping Unit) of the product"),
-    attribute_code: z.string().describe("The code of the attribute to update (e.g., name, price, description, status, etc.)"),
-    value: z.any().describe("The new value for the attribute")
-  },
-  async ({ sku, attribute_code, value }) => {
-    try {
-      // First, check if the product exists
-      const productData = await callMagentoApi(`/products/${sku}`).catch(() => null);
-      
-      if (!productData) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Product with SKU '${sku}' not found`
-            }
-          ],
-          isError: true
-        };
-      }
-      
-      // Prepare the update data with the correct structure
-      // Magento 2 API requires a "product" wrapper object
-      let updateData = {
-        product: {}
-      };
-      
-      // Determine if this is a standard attribute or custom attribute
-      const isCustomAttribute = productData.custom_attributes && 
-                               productData.custom_attributes.some(attr => attr.attribute_code === attribute_code);
-      
-      if (isCustomAttribute) {
-        // For custom attributes, we need to use the custom_attributes array
-        updateData.product.custom_attributes = [
-          {
-            attribute_code,
-            value
-          }
-        ];
-      } else {
-        // For standard attributes, we set them directly on the product object
-        updateData.product[attribute_code] = value;
-      }
-      
-      // Make the API call to update the product
-      const result = await callMagentoApi(`/products/${sku}`, 'PUT', updateData);
-      
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Successfully updated '${attribute_code}' for product with SKU '${sku}'. Updated product: ${JSON.stringify(formatProduct(result), null, 2)}`
-          }
-        ]
-      };
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Error updating product attribute: ${error.response?.data?.message || error.message}`
           }
         ],
         isError: true
